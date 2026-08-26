@@ -3,6 +3,7 @@ import { PdfViewer } from './PdfViewer'
 import { PreviewPages, type PreviewSlice } from './PreviewPages'
 import { usePdfFromBytes } from './PdfPageCanvas'
 import { clearPreviewImageCache } from './pdfjs'
+import { exportSplitPagesAsJpegs } from './exportJpeg'
 import { splitPdf, visualBands } from './splitPdf'
 import './App.css'
 
@@ -15,7 +16,11 @@ function App() {
   const [mode, setMode] = useState<Mode>('edit')
   const [slices, setSlices] = useState<PreviewSlice[]>([])
   const [removed, setRemoved] = useState<Set<number>>(() => new Set())
+  const [headerText, setHeaderText] = useState('')
+  const [jpegPattern, setJpegPattern] = useState('page_###.jpeg')
+  const [jpegStart, setJpegStart] = useState(1)
   const [busy, setBusy] = useState(false)
+  const [busyLabel, setBusyLabel] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
 
   const source = usePdfFromBytes(pdfBytes)
@@ -53,6 +58,7 @@ function App() {
   async function previewSplit() {
     if (!source.pdf) return
     setBusy(true)
+    setBusyLabel('Preparing…')
     setActionError(null)
     try {
       const next: PreviewSlice[] = []
@@ -80,18 +86,23 @@ function App() {
       setActionError(err instanceof Error ? err.message : 'Could not split PDF')
     } finally {
       setBusy(false)
+      setBusyLabel('')
     }
+  }
+
+  function keepIndices() {
+    return slices
+      .map((slice, index) => (removed.has(slice.id) ? -1 : index))
+      .filter((index) => index >= 0)
   }
 
   async function download() {
     if (!pdfBytes || keptCount === 0) return
     setBusy(true)
+    setBusyLabel('Preparing…')
     setActionError(null)
     try {
-      const keep = slices
-        .map((slice, index) => (removed.has(slice.id) ? -1 : index))
-        .filter((index) => index >= 0)
-      const bytes = await splitPdf(pdfBytes, cutsByPage, keep)
+      const bytes = await splitPdf(pdfBytes, cutsByPage, keepIndices(), headerText)
       const blob = new Blob([new Uint8Array(bytes)], {
         type: 'application/pdf',
       })
@@ -106,31 +117,98 @@ function App() {
       setActionError(err instanceof Error ? err.message : 'Could not download PDF')
     } finally {
       setBusy(false)
+      setBusyLabel('')
+    }
+  }
+
+  async function downloadJpegs() {
+    if (!pdfBytes || keptCount === 0) return
+    setBusy(true)
+    setBusyLabel('Exporting JPEGs…')
+    setActionError(null)
+    try {
+      const zipBlob = await exportSplitPagesAsJpegs({
+        pdfBytes,
+        cutsByPage,
+        keepIndices: keepIndices(),
+        headerText,
+        fileNamePattern: jpegPattern,
+        startNumber: jpegStart,
+      })
+      const url = URL.createObjectURL(zipBlob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${(fileName ?? 'pages').replace(/\.pdf$/i, '')}-jpegs.zip`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not export JPEGs')
+    } finally {
+      setBusy(false)
+      setBusyLabel('')
     }
   }
 
   return (
     <div className="app">
-      <header className="toolbar">
+      <aside className="toolbar">
         <div className="brand">
           <h1>PDF split lines</h1>
-          <p>
-            Open a PDF, click to place cut lines, preview the split, then delete
-            leftover header or footer pages before downloading.
-          </p>
         </div>
+
+        {fileName ? (
+          <div className="status">
+            <span className="status-file">{fileName}</span>
+            <span className="status-meta">
+              {mode === 'edit'
+                ? `${cutCount} line${cutCount === 1 ? '' : 's'}`
+                : `${keptCount} page${keptCount === 1 ? '' : 's'}`}
+            </span>
+          </div>
+        ) : null}
+
+        <label className="file-btn">
+          Open PDF
+          <input
+            type="file"
+            accept="application/pdf,.pdf"
+            onChange={(event) => {
+              void onFile(event.target.files?.[0])
+              event.target.value = ''
+            }}
+          />
+        </label>
+
+        <label className="header-field">
+          Header
+          <input
+            type="text"
+            value={headerText}
+            placeholder="Header text"
+            onChange={(event) => setHeaderText(event.target.value)}
+          />
+        </label>
+        <label className="header-field">
+          JPEG file name
+          <input
+            type="text"
+            value={jpegPattern}
+            placeholder="page_###.jpeg"
+            onChange={(event) => setJpegPattern(event.target.value)}
+          />
+        </label>
+        <label className="header-field">
+          Start number
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={jpegStart}
+            onChange={(event) => setJpegStart(Number(event.target.value))}
+          />
+        </label>
+
         <div className="toolbar-actions">
-          <label className="file-btn">
-            Open PDF
-            <input
-              type="file"
-              accept="application/pdf,.pdf"
-              onChange={(event) => {
-                void onFile(event.target.files?.[0])
-                event.target.value = ''
-              }}
-            />
-          </label>
           {mode === 'edit' ? (
             <>
               <button
@@ -148,7 +226,7 @@ function App() {
                 disabled={!source.pdf || busy}
                 onClick={() => void previewSplit()}
               >
-                {busy ? 'Preparing…' : 'Preview split'}
+                {busy ? busyLabel || 'Working…' : 'Preview split'}
               </button>
             </>
           ) : (
@@ -175,57 +253,60 @@ function App() {
                 disabled={busy || keptCount === 0}
                 onClick={() => void download()}
               >
-                {busy ? 'Preparing…' : 'Download PDF'}
+                {busy && busyLabel === 'Preparing…' ? 'Preparing…' : 'Download PDF'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || keptCount === 0}
+                onClick={() => void downloadJpegs()}
+              >
+                {busy && busyLabel.startsWith('Exporting')
+                  ? 'Exporting JPEGs…'
+                  : 'Download JPEGs'}
               </button>
             </>
           )}
         </div>
-      </header>
+      </aside>
 
-      {fileName ? (
-        <div className="status">
-          {fileName}
-          {mode === 'edit'
-            ? ` · ${cutCount} cut line${cutCount === 1 ? '' : 's'}`
-            : ` · ${keptCount} page${keptCount === 1 ? '' : 's'} kept`}
-        </div>
-      ) : null}
+      <main className="workspace">
+        {pdfError ? <div className="error">{pdfError}</div> : null}
 
-      {pdfError ? <div className="error">{pdfError}</div> : null}
+        {pdfBytes && !source.pdf && !pdfError ? (
+          <div className="doc-loading" aria-live="polite">
+            <span className="spinner" aria-hidden="true" />
+            Opening PDF…
+          </div>
+        ) : null}
 
-      {pdfBytes && !source.pdf && !pdfError ? (
-        <div className="doc-loading" aria-live="polite">
-          <span className="spinner" aria-hidden="true" />
-          Opening PDF…
-        </div>
-      ) : null}
-
-      {mode === 'edit' && source.pdf ? (
-        <PdfViewer
-          pdf={source.pdf}
-          cutsByPage={cutsByPage}
-          onCutsChange={setCutsByPage}
-        />
-      ) : null}
-
-      {mode === 'preview' && source.pdf ? (
-        keptCount === 0 ? (
-          <p className="empty">All split pages were deleted. Restore all or go back to edit.</p>
-        ) : (
-          <PreviewPages
+        {mode === 'edit' && source.pdf ? (
+          <PdfViewer
             pdf={source.pdf}
-            slices={slices}
-            removed={removed}
-            onRemove={(id) => {
-              setRemoved(new Set(removed).add(id))
-            }}
+            cutsByPage={cutsByPage}
+            onCutsChange={setCutsByPage}
           />
-        )
-      ) : null}
+        ) : null}
 
-      {!pdfBytes && !pdfError ? (
-        <p className="empty">Choose a PDF to get started. Click a page to add a horizontal cut.</p>
-      ) : null}
+        {mode === 'preview' && source.pdf ? (
+          keptCount === 0 ? (
+            <p className="empty">All split pages were deleted. Restore all or go back to edit.</p>
+          ) : (
+            <PreviewPages
+              pdf={source.pdf}
+              slices={slices}
+              removed={removed}
+              headerText={headerText}
+              onRemove={(id) => {
+                setRemoved(new Set(removed).add(id))
+              }}
+            />
+          )
+        ) : null}
+
+        {!pdfBytes && !pdfError ? (
+          <p className="empty">Choose a PDF to get started. Click a page to add a horizontal cut.</p>
+        ) : null}
+      </main>
     </div>
   )
 }

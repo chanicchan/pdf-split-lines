@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { getPagePreviewImage, type PDFDocumentProxy } from './pdfjs'
 
 export type PreviewSlice = {
@@ -14,10 +14,17 @@ type Props = {
   pdf: PDFDocumentProxy
   slices: PreviewSlice[]
   removed: Set<number>
+  headerText: string
   onRemove: (id: number) => void
 }
 
-export function PreviewPages({ pdf, slices, removed, onRemove }: Props) {
+export function PreviewPages({
+  pdf,
+  slices,
+  removed,
+  headerText,
+  onRemove,
+}: Props) {
   const visibleSlices = slices.filter((slice) => !removed.has(slice.id))
 
   return (
@@ -30,7 +37,7 @@ export function PreviewPages({ pdf, slices, removed, onRemove }: Props) {
               Delete page
             </button>
           </div>
-          <SlicePreview pdf={pdf} slice={slice} />
+          <SlicePreview pdf={pdf} slice={slice} headerText={headerText} />
         </section>
       ))}
     </div>
@@ -40,9 +47,11 @@ export function PreviewPages({ pdf, slices, removed, onRemove }: Props) {
 function SlicePreview({
   pdf,
   slice,
+  headerText,
 }: {
   pdf: PDFDocumentProxy
   slice: PreviewSlice
+  headerText: string
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
@@ -92,7 +101,9 @@ function SlicePreview({
       ref={wrapRef}
       style={{
         aspectRatio: `${slice.visW} / ${slice.visTop - slice.visBottom}`,
-      }}
+        '--vis-w': slice.visW,
+        '--slice-h': slice.visTop - slice.visBottom,
+      } as CSSProperties}
     >
       {loading || !imageUrl ? (
         <div className="page-loading" aria-live="polite">
@@ -110,6 +121,9 @@ function SlicePreview({
               height: `${(1 / sliceRatio) * 100}%`,
             }}
           />
+          {headerText.trim() ? (
+            <div className="slice-header">{headerText.trim()}</div>
+          ) : null}
         </div>
       )}
     </div>

@@ -99,6 +99,42 @@ export function renderPageToCanvas(
   }
 }
 
+export async function renderPageToJpegBlob(
+  page: PDFPageProxy,
+  dpi: number,
+  quality = 0.92,
+): Promise<Blob> {
+  return enqueueRender(async () => {
+    const scale = dpi / 72
+    const viewport = page.getViewport({ scale })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.floor(viewport.width))
+    canvas.height = Math.max(1, Math.floor(viewport.height))
+    const canvasContext = canvas.getContext('2d', { alpha: false })
+    if (!canvasContext) {
+      throw new Error('Could not get canvas context')
+    }
+    canvasContext.fillStyle = '#ffffff'
+    canvasContext.fillRect(0, 0, canvas.width, canvas.height)
+    await page.render({
+      canvasContext,
+      canvas,
+      viewport,
+      intent: 'display',
+    }).promise
+    return new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => {
+          if (blob) resolve(blob)
+          else reject(new Error('Could not encode JPEG'))
+        },
+        'image/jpeg',
+        quality,
+      )
+    })
+  })
+}
+
 export type PagePreviewImage = {
   url: string
   cssWidth: number

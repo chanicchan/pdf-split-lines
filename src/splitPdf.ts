@@ -1,6 +1,9 @@
-import { PDFDocument, type PDFPage } from 'pdf-lib'
+import { degrees, PDFDocument, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib'
 
 export const MIN_SLICE_PT = 2
+export const HEADER_FONT_SIZE = 10
+export const HEADER_PADDING_X = 18
+export const HEADER_PADDING_Y = 8
 
 type Box = { x: number; y: number; width: number; height: number }
 
@@ -8,12 +11,16 @@ export async function splitPdf(
   bytes: Uint8Array,
   cutsByPage: number[][],
   keepIndices?: number[],
+  headerText = '',
 ): Promise<Uint8Array> {
   const src = await PDFDocument.load(bytes)
   const out = await PDFDocument.create()
   const pageCount = src.getPageCount()
   const keep = keepIndices ? new Set(keepIndices) : null
   let sliceIndex = 0
+  const font = headerText.trim()
+    ? await out.embedFont(StandardFonts.TimesRoman)
+    : null
 
   for (let i = 0; i < pageCount; i++) {
     const srcPage = src.getPage(i)
@@ -23,7 +30,7 @@ export async function splitPdf(
     const uniqueCuts = uniqueSortedCuts(cutsByPage[i] ?? [], visH)
     const bounds = [visH, ...uniqueCuts, 0]
 
-    const sliceBoxes: Box[] = []
+    const sliceBoxes: { box: Box; visTop: number }[] = []
     for (let b = 0; b < bounds.length - 1; b++) {
       const visTop = bounds[b]
       const visBottom = bounds[b + 1]
@@ -33,7 +40,10 @@ export async function splitPdf(
         continue
       }
       sliceIndex += 1
-      sliceBoxes.push(visualSliceToPdfBox(crop, angle, visBottom, visTop))
+      sliceBoxes.push({
+        box: visualSliceToPdfBox(crop, angle, visBottom, visTop),
+        visTop,
+      })
     }
 
     if (sliceBoxes.length === 0) continue
@@ -43,7 +53,10 @@ export async function splitPdf(
     )
     for (let s = 0; s < copies.length; s++) {
       const page = out.addPage(copies[s])
-      applyPageBox(page, sliceBoxes[s])
+      applyPageBox(page, sliceBoxes[s].box)
+      if (font && headerText.trim()) {
+        drawSliceHeader(page, font, headerText.trim(), crop, angle, sliceBoxes[s].visTop)
+      }
     }
   }
 
@@ -70,6 +83,29 @@ function applyPageBox(page: PDFPage, box: Box) {
   page.setBleedBox(x, y, width, height)
   page.setTrimBox(x, y, width, height)
   page.setArtBox(x, y, width, height)
+}
+
+function drawSliceHeader(
+  page: PDFPage,
+  font: PDFFont,
+  text: string,
+  crop: Box,
+  angle: number,
+  visTop: number,
+) {
+  const visH = visualHeight(crop, angle)
+  const transform = viewportTransform(crop, angle)
+  const vx = HEADER_PADDING_X
+  const vyFromTop = HEADER_PADDING_Y + HEADER_FONT_SIZE
+  const fullVy = visH - visTop + vyFromTop
+  const [x, y] = inverseTransform(vx, fullVy, transform)
+  page.drawText(text, {
+    x,
+    y,
+    size: HEADER_FONT_SIZE,
+    font,
+    rotate: degrees(angle),
+  })
 }
 
 function visualHeight(crop: Box, angle: number) {
