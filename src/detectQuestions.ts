@@ -1,6 +1,5 @@
 /** Find A. B. C. D. option blocks. Works on scans via ink layout, not fonts. */
 
-const MIN_EDGE = 4
 const QNUM_TOL = 28
 const LETTERS = ['A', 'B', 'C', 'D'] as const
 type Letter = (typeof LETTERS)[number]
@@ -420,55 +419,6 @@ function countNarrowLeftNumbers(
   }
   flush()
   return n
-}
-
-function numberColumnRunTop(
-  firstX: Int16Array,
-  qNumX: number,
-  yStart: number,
-  yEnd: number,
-  lineH: number,
-): number | null {
-  const tol = QNUM_TOL
-  const lo = Math.min(yStart, yEnd)
-  const hi = Math.max(yStart, yEnd)
-  const downward = yEnd >= yStart
-  let a = -1
-  let b = -1
-  const consider = (top: number, bot: number) => {
-    const h = bot - top + 1
-    return h >= 4 && h <= lineH * 2.8
-  }
-  const hitAt = (y: number) => {
-    const x = firstX[y]
-    return x >= 0 && Math.abs(x - qNumX) <= tol
-  }
-  if (downward) {
-    for (let y = lo; y < hi; y++) {
-      if (hitAt(y)) {
-        if (a < 0) a = y
-        b = y
-      } else if (a >= 0) {
-        if (consider(a, b)) return a
-        a = -1
-        b = -1
-      }
-    }
-    if (a >= 0 && consider(a, b)) return a
-  } else {
-    for (let y = hi - 1; y >= lo; y--) {
-      if (hitAt(y)) {
-        if (b < 0) b = y
-        a = y
-      } else if (b >= 0) {
-        if (consider(a, b)) return a
-        a = -1
-        b = -1
-      }
-    }
-    if (b >= 0 && consider(a, b)) return a
-  }
-  return null
 }
 
 function allQuestionNumberTops(
