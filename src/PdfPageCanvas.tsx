@@ -22,6 +22,7 @@ export function PdfPageCanvas({ pdf, pageNumber, children }: Props) {
   const [aspect, setAspect] = useState<string | undefined>(undefined)
   const [visible, setVisible] = useState(false)
   const [loading, setLoading] = useState(true)
+  const renderPendingRef = useRef(true)
 
   useEffect(() => {
     const wrap = wrapRef.current
@@ -62,9 +63,11 @@ export function PdfPageCanvas({ pdf, pageNumber, children }: Props) {
     const wrap = wrapRef.current
     if (!wrap) return
 
+    renderPendingRef.current = true
     let cancelled = false
     let lastWidth = 0
     let cancelRender: (() => void) | undefined
+    let renderGeneration = 0
 
     const draw = async () => {
       const canvas = canvasRef.current
@@ -76,15 +79,20 @@ export function PdfPageCanvas({ pdf, pageNumber, children }: Props) {
       wrap.style.aspectRatio = ratio
       setAspect(ratio)
       const cssWidth = Math.max(1, Math.floor(wrap.clientWidth))
-      if (cssWidth === lastWidth) return
+      if (cssWidth === lastWidth && !renderPendingRef.current) return
+
+      renderPendingRef.current = true
       setLoading(true)
       cancelRender?.()
+
+      const generation = ++renderGeneration
       const result = renderPageToCanvas(page, canvas, cssWidth)
       cancelRender = result.cancel
       try {
         const next = await result.promise
-        if (cancelled) return
+        if (cancelled || generation !== renderGeneration) return
         lastWidth = cssWidth
+        renderPendingRef.current = false
         setSize({
           width: next.cssWidth,
           height: next.cssHeight,
@@ -92,11 +100,16 @@ export function PdfPageCanvas({ pdf, pageNumber, children }: Props) {
         })
         setLoading(false)
       } catch (err) {
-        if (cancelled) return
+        if (cancelled || generation !== renderGeneration) return
         const name = err instanceof Error ? err.name : ''
         if (name === 'RenderingCancelledException' || name === 'AbortException') {
+          requestAnimationFrame(() => {
+            if (!cancelled) void draw()
+          })
           return
         }
+        renderPendingRef.current = false
+        setLoading(false)
         throw err
       }
     }
