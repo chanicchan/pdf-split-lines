@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { loadPdf, renderPageToCanvas, type PDFDocumentProxy } from './pdfjs'
+import {
+  loadPdf,
+  observeNearScroll,
+  renderPageToCanvas,
+  type PDFDocumentProxy,
+} from './pdfjs'
 
 type Props = {
   pdf: PDFDocumentProxy
@@ -22,18 +27,12 @@ export function PdfPageCanvas({ pdf, pageNumber, children }: Props) {
   const [aspect, setAspect] = useState<string | undefined>(undefined)
   const [visible, setVisible] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [renderError, setRenderError] = useState<string | null>(null)
 
   useEffect(() => {
     const wrap = wrapRef.current
     if (!wrap) return
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) setVisible(true)
-      },
-      { rootMargin: '600px 0px' },
-    )
-    observer.observe(wrap)
-    return () => observer.disconnect()
+    return observeNearScroll(wrap, () => setVisible(true), '600px 0px')
   }, [])
 
   useEffect(() => {
@@ -75,9 +74,10 @@ export function PdfPageCanvas({ pdf, pageNumber, children }: Props) {
       const ratio = `${base.width} / ${base.height}`
       wrap.style.aspectRatio = ratio
       setAspect(ratio)
-      const cssWidth = Math.max(1, Math.floor(wrap.clientWidth))
-      if (cssWidth === lastWidth) return
+      const cssWidth = Math.floor(wrap.clientWidth)
+      if (cssWidth < 8 || cssWidth === lastWidth) return
       setLoading(true)
+      setRenderError(null)
       cancelRender?.()
       const result = renderPageToCanvas(page, canvas, cssWidth)
       cancelRender = result.cancel
@@ -97,7 +97,8 @@ export function PdfPageCanvas({ pdf, pageNumber, children }: Props) {
         if (name === 'RenderingCancelledException' || name === 'AbortException') {
           return
         }
-        throw err
+        setLoading(false)
+        setRenderError(err instanceof Error ? err.message : 'Failed to render page')
       }
     }
 
@@ -120,6 +121,11 @@ export function PdfPageCanvas({ pdf, pageNumber, children }: Props) {
         <div className="page-loading" aria-live="polite">
           <span className="spinner" aria-hidden="true" />
           Loading page {pageNumber}…
+        </div>
+      ) : null}
+      {renderError ? (
+        <div className="page-loading" aria-live="polite">
+          {renderError}
         </div>
       ) : null}
       <canvas ref={canvasRef} className={loading ? 'is-pending' : 'is-ready'} />

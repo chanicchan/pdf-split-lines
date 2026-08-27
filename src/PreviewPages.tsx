@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { getPagePreviewImage, type PDFDocumentProxy } from './pdfjs'
+import {
+  getPagePreviewImage,
+  observeNearScroll,
+  type PDFDocumentProxy,
+} from './pdfjs'
 
 export type PreviewSlice = {
   id: number
@@ -64,14 +68,7 @@ function SlicePreview({
   useEffect(() => {
     const wrap = wrapRef.current
     if (!wrap) return
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) setVisible(true)
-      },
-      { rootMargin: '800px 0px' },
-    )
-    observer.observe(wrap)
-    return () => observer.disconnect()
+    return observeNearScroll(wrap, () => setVisible(true))
   }, [])
 
   useEffect(() => {
@@ -79,19 +76,27 @@ function SlicePreview({
     const wrap = wrapRef.current
     if (!wrap) return
     let cancelled = false
+    let lastWidth = 0
 
     const load = async () => {
+      const cssWidth = Math.floor(wrap.clientWidth)
+      if (cssWidth < 8 || cssWidth === lastWidth) return
       setLoading(true)
-      const cssWidth = Math.max(1, Math.floor(wrap.clientWidth))
       const next = await getPagePreviewImage(pdf, slice.sourcePage + 1, cssWidth)
       if (cancelled) return
+      lastWidth = cssWidth
       setImageUrl(next.url)
       setLoading(false)
     }
 
+    const observer = new ResizeObserver(() => {
+      void load()
+    })
+    observer.observe(wrap)
     void load()
     return () => {
       cancelled = true
+      observer.disconnect()
     }
   }, [pdf, slice.sourcePage, visible])
 

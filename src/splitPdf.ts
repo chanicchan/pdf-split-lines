@@ -1,6 +1,8 @@
 import { degrees, PDFDocument, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib'
 
 export const MIN_SLICE_PT = 2
+/** Allow a cut this close to the top of the page (PDF Y from the bottom). */
+export const MIN_TOP_PT = 0.25
 export const HEADER_FONT_SIZE = 10
 export const HEADER_PADDING_X = 18
 export const HEADER_PADDING_Y = 8
@@ -214,7 +216,7 @@ function normalizeAngle(angle: number) {
 
 function uniqueSortedCuts(cuts: number[], height: number): number[] {
   const sorted = [...cuts]
-    .filter((y) => y > MIN_SLICE_PT && y < height - MIN_SLICE_PT)
+    .filter((y) => y > MIN_SLICE_PT && y < height - MIN_TOP_PT)
     .sort((a, b) => b - a)
 
   const unique: number[] = []

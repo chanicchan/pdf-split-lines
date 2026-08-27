@@ -5,6 +5,7 @@ import { usePdfFromBytes } from './PdfPageCanvas'
 import { clearPreviewImageCache } from './pdfjs'
 import { exportSplitPagesAsJpegs } from './exportJpeg'
 import { splitPdf, visualBands } from './splitPdf'
+import { detectCutsByPage } from './detectCutsByPage'
 import './App.css'
 
 type Mode = 'edit' | 'preview'
@@ -41,6 +42,28 @@ function App() {
   )
 
   const cutCount = cutsByPage.reduce((sum, cuts) => sum + cuts.length, 0)
+
+  async function detectQuestions() {
+    if (!source.pdf) return
+    setBusy(true)
+    setBusyLabel('Finding questions…')
+    setActionError(null)
+    try {
+      setCutsByPage(await detectCutsByPage(source.pdf))
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Could not detect questions',
+      )
+    } finally {
+      setBusy(false)
+      setBusyLabel('')
+    }
+  }
+
+  useEffect(() => {
+    if (!source.pdf) return
+    void detectQuestions()
+  }, [source.pdf])
 
   async function onFile(file: File | undefined) {
     if (!file) return
@@ -211,6 +234,15 @@ function App() {
         <div className="toolbar-actions">
           {mode === 'edit' ? (
             <>
+              <button
+                type="button"
+                disabled={!source.pdf || busy}
+                onClick={() => void detectQuestions()}
+              >
+                {busy && busyLabel === 'Finding questions…'
+                  ? 'Finding questions…'
+                  : 'Detect questions'}
+              </button>
               <button
                 type="button"
                 disabled={!pdfBytes || busy || cutCount === 0}

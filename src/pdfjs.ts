@@ -2,12 +2,22 @@ import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
-
 export type { PDFDocumentProxy, PDFPageProxy }
 
-const pdfjsAssetBase = `${import.meta.env.BASE_URL}pdfjs/`
 const MAX_OUTPUT_SCALE = 1.5
+
+function absoluteUrl(path: string) {
+  return new URL(path, window.location.href).href
+}
+
+function pdfjsDirUrl(dir: string) {
+  const base = import.meta.env.BASE_URL.endsWith('/')
+    ? import.meta.env.BASE_URL
+    : `${import.meta.env.BASE_URL}/`
+  return absoluteUrl(`${base}pdfjs/${dir}/`)
+}
+
+pdfjs.GlobalWorkerOptions.workerSrc = absoluteUrl(workerUrl)
 
 let renderChain: Promise<void> = Promise.resolve()
 
@@ -20,15 +30,37 @@ function enqueueRender<T>(task: () => Promise<T>): Promise<T> {
   return run
 }
 
+export function observeNearScroll(
+  el: Element,
+  onVisible: () => void,
+  rootMargin = '800px 0px',
+) {
+  const root = el.closest('.workspace')
+  const observer = new IntersectionObserver(
+    ([entry]) => {
+      if (entry?.isIntersecting) onVisible()
+    },
+    {
+      root: root instanceof Element ? root : null,
+      rootMargin,
+    },
+  )
+  observer.observe(el)
+  return () => observer.disconnect()
+}
+
 export async function loadPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
   const loadingTask = pdfjs.getDocument({
-    data,
-    cMapUrl: `${pdfjsAssetBase}cmaps/`,
+    data: data.slice(),
+    cMapUrl: pdfjsDirUrl('cmaps'),
     cMapPacked: true,
-    standardFontDataUrl: `${pdfjsAssetBase}standard_fonts/`,
-    wasmUrl: `${pdfjsAssetBase}wasm/`,
-    iccUrl: `${pdfjsAssetBase}iccs/`,
+    standardFontDataUrl: pdfjsDirUrl('standard_fonts'),
+    wasmUrl: pdfjsDirUrl('wasm'),
+    iccUrl: pdfjsDirUrl('iccs'),
     useSystemFonts: true,
+    useWasm: true,
+    // Chromium ImageDecoder is buggy on some machines (blank JPEG/BMP pages).
+    isImageDecoderSupported: false,
   })
   return loadingTask.promise
 }
@@ -97,6 +129,43 @@ export function renderPageToCanvas(
       }
     },
   }
+}
+
+export async function renderPageImageData(
+  page: PDFPageProxy,
+  scale = 1.5,
+): Promise<{
+  data: Uint8ClampedArray
+  width: number
+  height: number
+  visH: number
+}> {
+  return enqueueRender(async () => {
+    const base = page.getViewport({ scale: 1 })
+    const viewport = page.getViewport({ scale })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.floor(viewport.width))
+    canvas.height = Math.max(1, Math.floor(viewport.height))
+    const canvasContext = canvas.getContext('2d', { alpha: false })
+    if (!canvasContext) {
+      throw new Error('Could not get canvas context')
+    }
+    canvasContext.fillStyle = '#ffffff'
+    canvasContext.fillRect(0, 0, canvas.width, canvas.height)
+    await page.render({
+      canvasContext,
+      canvas,
+      viewport,
+      intent: 'display',
+    }).promise
+    const { data, width, height } = canvasContext.getImageData(
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    )
+    return { data, width, height, visH: base.height }
+  })
 }
 
 export async function renderPageToJpegBlob(

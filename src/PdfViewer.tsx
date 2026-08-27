@@ -1,6 +1,6 @@
 import { PdfPageCanvas } from './PdfPageCanvas'
 import type { PDFDocumentProxy } from './pdfjs'
-import { MIN_SLICE_PT } from './splitPdf'
+import { MIN_SLICE_PT, MIN_TOP_PT } from './splitPdf'
 
 const LINE_HIT_PX = 8
 
@@ -29,7 +29,7 @@ export function PdfViewer({ pdf, cutsByPage, onCutsChange }: Props) {
     let nextCuts: number[]
     if (nearest !== null) {
       nextCuts = existing.filter((y) => y !== nearest)
-    } else if (pdfY > MIN_SLICE_PT && pdfY < pageHeightPdf - MIN_SLICE_PT) {
+    } else if (pdfY > MIN_SLICE_PT && pdfY < pageHeightPdf - MIN_TOP_PT) {
       nextCuts = [...existing, pdfY]
     } else {
       return
