@@ -18,7 +18,7 @@ function App() {
   const [slices, setSlices] = useState<PreviewSlice[]>([])
   const [removed, setRemoved] = useState<Set<number>>(() => new Set())
   const [headerText, setHeaderText] = useState('')
-  const [jpegPattern, setJpegPattern] = useState('page_###.jpeg')
+  const [jpegPattern, setJpegPattern] = useState('page_###.jpg')
   const [jpegStart, setJpegStart] = useState(1)
   const [busy, setBusy] = useState(false)
   const [busyLabel, setBusyLabel] = useState('')
@@ -216,7 +216,7 @@ function App() {
           <input
             type="text"
             value={jpegPattern}
-            placeholder="page_###.jpeg"
+            placeholder="page_###.jpg"
             onChange={(event) => setJpegPattern(event.target.value)}
           />
         </label>

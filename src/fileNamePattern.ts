@@ -1,5 +1,5 @@
 export function formatNumberedFileName(pattern: string, n: number): string {
-  const trimmed = pattern.trim() || 'page_###.jpeg'
+  const trimmed = pattern.trim() || 'page_###.jpg'
   const hashes = trimmed.match(/#+/)
   if (hashes) {
     return trimmed.replace(/#+/, String(n).padStart(hashes[0].length, '0'))
@@ -9,5 +9,5 @@ export function formatNumberedFileName(pattern: string, n: number): string {
   if (dot > 0) {
     return `${trimmed.slice(0, dot)}_${pad}${trimmed.slice(dot)}`
   }
-  return `${trimmed}_${pad}.jpeg`
+  return `${trimmed}_${pad}.jpg`
 }
